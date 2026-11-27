@@ -1775,3 +1775,291 @@ body {
   padding: 1px 6px;
   border-radius: 4px;
 }
+
+/* ==========================================================================
+   Auto-Presence Automation UI
+   ========================================================================== */
+
+.pill-btn.pill-btn-active {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.55);
+  color: #34d399;
+}
+
+.tile-presence-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.7rem;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: var(--radius-full);
+  margin-left: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  color: var(--text-muted);
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.tile-presence-chip.is-home {
+  color: #34d399;
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.tile-presence-chip.is-away {
+  color: var(--accent-amber);
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.3);
+}
+
+.presence-modal-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+#presence-rules-container.discovered-grid {
+  overflow-y: visible;
+  flex: 0 0 auto;
+}
+
+.presence-settings-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  padding: 18px 28px;
+  border-bottom: 1px solid var(--border-subtle);
+  background: rgba(12, 18, 32, 0.7);
+}
+
+@media (max-width: 680px) {
+  .presence-settings-bar {
+    grid-template-columns: 1fr;
+    padding: 14px 18px;
+  }
+}
+
+.presence-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  background: rgba(18, 26, 42, 0.65);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  cursor: pointer;
+}
+
+.presence-setting-title {
+  font-weight: 700;
+  font-size: 0.92rem;
+  color: #fff;
+}
+
+.presence-setting-sub {
+  font-size: 0.76rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.presence-switch {
+  width: 20px;
+  height: 20px;
+  accent-color: var(--accent-cyan);
+  cursor: pointer;
+}
+
+.presence-quiet-box {
+  background: rgba(18, 26, 42, 0.65);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.presence-quiet-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #fff;
+  cursor: pointer;
+}
+
+.presence-quiet-times {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+
+.presence-time-input {
+  background: rgba(6, 10, 18, 0.85);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: #fff;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  padding: 4px 8px;
+}
+
+.presence-actions-bar {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.presence-action-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.presence-scan-results {
+  padding: 12px 28px;
+  background: rgba(8, 14, 26, 0.85);
+  border-bottom: 1px solid var(--border-subtle);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.presence-scan-chip {
+  background: rgba(0, 229, 255, 0.08);
+  border: 1px solid rgba(0, 229, 255, 0.3);
+  border-radius: var(--radius-sm);
+  color: var(--text-main);
+  padding: 6px 10px;
+  font-size: 0.76rem;
+  font-family: var(--font-mono);
+  cursor: pointer;
+}
+
+.presence-scan-chip:hover {
+  background: rgba(0, 229, 255, 0.18);
+}
+
+.presence-fields-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.presence-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.presence-field label {
+  font-size: 0.7rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.presence-input,
+.presence-select {
+  background: rgba(6, 10, 18, 0.8);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  color: #fff;
+  font-family: inherit;
+  font-size: 0.84rem;
+  padding: 8px 10px;
+}
+
+.presence-input.font-mono {
+  font-family: var(--font-mono);
+}
+
+.presence-rule-flags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+  font-size: 0.8rem;
+  color: var(--text-main);
+}
+
+.presence-rule-flags label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  cursor: pointer;
+}
+
+.presence-footer {
+  padding: 16px 28px;
+  border-top: 1px solid var(--border-subtle);
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 10px;
+  background: rgba(10, 15, 26, 0.8);
+  flex-shrink: 0;
+}
+
+@media (max-width: 640px) {
+  .modal-overlay {
+    padding: 10px;
+  }
+  .modal-card {
+    max-height: 94dvh;
+  }
+  .modal-header {
+    padding: 16px 16px 12px;
+  }
+  .modal-actions-bar {
+    padding: 12px 16px;
+  }
+  .discovered-grid {
+    padding: 14px 16px;
+  }
+  .presence-action-btns {
+    width: 100%;
+  }
+  .presence-action-btns .btn-primary,
+  .presence-action-btns .pill-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    padding: 8px 10px;
+    font-size: 0.78rem;
+  }
+  #modal-presence .unit-card {
+    padding: 14px;
+  }
+  #modal-presence .unit-card-header {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  #modal-presence .unit-title-row {
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+  #modal-presence .unit-name-input {
+    max-width: none;
+    width: 100%;
+    min-width: 0;
+  }
+  .presence-fields-grid {
+    grid-template-columns: 1fr;
+  }
+  .presence-footer {
+    padding: 12px 16px;
+  }
+  .presence-footer .pill-btn,
+  .presence-footer .btn-primary {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+}

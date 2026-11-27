@@ -37,6 +37,7 @@ $files = @(
     @("micropython/config.py",         "config.py"),
     @("micropython/discover.py",       "discover.py"),
     @("micropython/daikin.py",         "daikin.py"),
+    @("micropython/presence.py",       "presence.py"),
     @("micropython/main.py",           "main.py")
 )
 

@@ -12,7 +12,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=4">
+  <link rel="stylesheet" href="style.css?v=6">
 </head>
 <body>
   <div class="ambient-glow glow-top"></div>
@@ -33,6 +33,10 @@
         <button id="btn-all-off" class="pill-btn pill-btn-danger" title="Turn all running units off">
           <span class="btn-icon">⏹️</span>
           <span>Turn All Off</span>
+        </button>
+        <button id="btn-open-presence" class="pill-btn" title="Auto-Presence Rules & Sleep Guard">
+          <span class="btn-icon">👤</span>
+          <span id="presence-header-label">Auto: OFF</span>
         </button>
         <button id="btn-open-discovery" class="pill-btn" title="Discover & Configure Units">
           <span class="btn-icon">📡</span>
@@ -435,6 +439,73 @@
     </div>
   </div>
 
-  <script src="app.js?v=4"></script>
+  <!-- Auto-Presence Automation Modal -->
+  <div id="modal-presence" class="modal-overlay hidden">
+    <div class="modal-card">
+      <div class="modal-header">
+        <div class="modal-title-group">
+          <span class="modal-badge">SMART PRESENCE & SLEEP GUARD</span>
+          <h2>Auto-Presence</h2>
+          <p class="modal-subtitle">Auto-ON when a phone arrives, Auto-OFF when away—paused during Quiet Hours so a dead phone never cuts your AC at night.</p>
+        </div>
+        <button id="btn-close-presence-modal" class="icon-button modal-close" title="Close">✕</button>
+      </div>
+
+      <div class="presence-modal-body">
+        <div class="presence-settings-bar">
+          <label class="presence-toggle-row" for="toggle-presence-master">
+            <div>
+              <div class="presence-setting-title">Master Auto-Presence</div>
+              <div class="presence-setting-sub">Turn all room presence automation ON or OFF</div>
+            </div>
+            <input type="checkbox" id="toggle-presence-master" class="presence-switch" />
+          </label>
+
+          <div class="presence-quiet-box">
+            <label class="presence-quiet-head" for="toggle-quiet-hours">
+              <input type="checkbox" id="toggle-quiet-hours" checked />
+              <span>🌙 Quiet Hours (Block Auto-OFF while sleeping)</span>
+            </label>
+            <div class="presence-quiet-times">
+              <input type="time" id="input-quiet-start" class="presence-time-input" value="22:30" />
+              <span>to</span>
+              <input type="time" id="input-quiet-end" class="presence-time-input" value="08:00" />
+              <span id="presence-clock-status" class="meta-pill">Clock: --</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="modal-actions-bar presence-actions-bar">
+          <div class="presence-action-btns">
+            <button id="btn-presence-whoami" class="btn-primary">
+              <span>📱 Use This Phone</span>
+            </button>
+            <button id="btn-presence-scan" class="pill-btn">
+              <span>🔍 Scan LAN</span>
+            </button>
+            <button id="btn-presence-add" class="pill-btn">
+              <span>+ Add Rule</span>
+            </button>
+          </div>
+          <span id="presence-status-pill" class="scan-status-text">Ready</span>
+        </div>
+
+        <div id="presence-scan-results" class="presence-scan-results hidden"></div>
+
+        <div id="presence-rules-container" class="discovered-grid">
+          <!-- Rendered dynamically by JS -->
+        </div>
+      </div>
+
+      <div class="modal-footer-actions presence-footer">
+        <button id="btn-cancel-presence" class="pill-btn">Close</button>
+        <button id="btn-save-presence" class="btn-primary">
+          <span>Save Presence Settings</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <script src="app.js?v=5"></script>
 </body>
 </html>

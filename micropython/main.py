@@ -27,6 +27,7 @@ except ImportError:
 import config
 from daikin import DaikinDeviceManager
 from discover import async_discover_units, discover_units
+from presence import PresenceManager, async_sync_sntp
 
 # ==============================================================================
 # Global In-Memory Shared Cache & Device Manager
@@ -39,6 +40,7 @@ def get_free_heap():
         return 0
 
 manager = DaikinDeviceManager(config.CONFIG_FILE, config.CACHE_FILE)
+presence_manager = PresenceManager(config.CONFIG_FILE, manager)
 
 # Shared thread-safe / async-safe in-memory cache
 # All HTTP read queries strictly read from this cache to respond in single-digit ms!
@@ -162,6 +164,14 @@ async def serve_file(writer, filepath, mime_type, req_headers=None, has_version_
 async def client_handler(reader, writer):
     """Asynchronous HTTP client connection handler coroutine."""
     try:
+        client_ip = ""
+        try:
+            peer = writer.get_extra_info("peername")
+            if peer:
+                client_ip = peer[0]
+        except Exception:
+            pass
+
         # 1. Asynchronously read HTTP request line (bounded to prevent stalled sockets)
         req_line = await asyncio.wait_for(reader.readline(), timeout=5.0)
         if not req_line:
@@ -244,6 +254,28 @@ async def client_handler(reader, writer):
             await send_json(writer, {"discovered": results})
             return
 
+        # 7b. API Routes: Presence automation
+        if method in ("GET", "HEAD") and path == "/api/presence":
+            await send_json(writer, presence_manager.get_status())
+            return
+
+        if method in ("GET", "HEAD") and path == "/api/presence/whoami":
+            await send_json(writer, {
+                "ip": client_ip,
+                "mac": "",
+                "hostname": "",
+                "arp_supported": False,
+            })
+            return
+
+        if method in ("GET", "HEAD") and path == "/api/presence/scan":
+            await send_json(writer, {
+                "supported": False,
+                "devices": [],
+                "hint": "Open this page on the target phone and tap 'Use This Phone'.",
+            })
+            return
+
         # 8. API Route: Single device state or dump
         if method in ("GET", "HEAD") and path.startswith("/api/devices/"):
             subparts = path.strip("/").split("/")
@@ -291,6 +323,8 @@ async def client_handler(reader, writer):
 
                 try:
                     payload = json.loads(body_str) if body_str else {}
+                    if "power" in payload:
+                        presence_manager.notify_manual_power(dev_id)
                     res = await device.update_settings(**payload)
 
                     if isinstance(res, dict) and "id" in res and "power" in res:
@@ -373,6 +407,27 @@ async def client_handler(reader, writer):
                     del app_state["units"][dev_id]
                 manager.save_cache()
                 await send_json(writer, {"success": ok})
+                return
+            except Exception as e:
+                await send_json(writer, {"error": str(e)}, 500)
+                return
+
+        # 11b. API Routes: Save / Toggle Presence
+        if method == "POST" and path == "/api/presence/save":
+            try:
+                payload = json.loads(body_str) if body_str else {}
+                await send_json(writer, presence_manager.update_config(payload))
+                return
+            except Exception as e:
+                await send_json(writer, {"error": str(e)}, 500)
+                return
+
+        if method == "POST" and path == "/api/presence/toggle":
+            try:
+                payload = json.loads(body_str) if body_str else {}
+                enabled = payload.get("enabled") if "enabled" in payload else None
+                rule_id = payload.get("rule_id")
+                await send_json(writer, presence_manager.toggle(enabled=enabled, rule_id=rule_id))
                 return
             except Exception as e:
                 await send_json(writer, {"error": str(e)}, 500)
@@ -543,6 +598,26 @@ async def wifi_watchdog_task(interval_secs=60):
             print(f"[Wi-Fi Watchdog Error] {exc}")
 
 
+async def presence_task(interval_secs=60):
+    """Cooperative presence automation loop with backed-off SNTP clock sync."""
+    await asyncio.sleep(10)
+    last_ntp_attempt = 0
+    while True:
+        try:
+            now = time.time()
+            synced, _ = presence_manager.get_local_time_info()
+            # Back off SNTP attempts to every 10 min when unsynced, or 6h when synced
+            retry_interval = 21600 if synced else 600
+            if (now - last_ntp_attempt) >= retry_interval:
+                last_ntp_attempt = now
+                await async_sync_sntp()
+            await presence_manager.async_poll_once(app_state)
+        except Exception as exc:
+            print(f"[Presence Error] {exc}")
+        gc.collect()
+        await asyncio.sleep(interval_secs)
+
+
 # ==============================================================================
 # Application Lifecycle & Entry Point
 # ==============================================================================
@@ -569,6 +644,9 @@ async def main():
     # 4. Spawn cooperative Wi-Fi reconnect watchdog
     t_wifi = asyncio.create_task(wifi_watchdog_task())
 
+    # 4b. Spawn cooperative presence automation task
+    t_presence = asyncio.create_task(presence_task())
+
     # 5. Start non-blocking HTTP server
     # Note: MicroPython's uasyncio.start_server creates a non-blocking socket
     # and explicitly executes `s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)`
@@ -590,6 +668,7 @@ async def main():
         print("[*] Closing server and background tasks...")
         server.close()
         await server.wait_closed()
+        t_presence.cancel()
         t_wifi.cancel()
         t_webrepl.cancel()
         t_poll.cancel()

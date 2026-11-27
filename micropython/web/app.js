@@ -538,6 +538,7 @@ function renderOverview() {
         <div class="tile-title-row">
           <span class="tile-name">${roomName}</span>
           ${isPowerOn && !!d.turbo ? '<span class="badge-turbo-chip">⚡ Turbo</span>' : ''}
+          ${renderTilePresenceChip(d.id)}
         </div>
         <div class="tile-controls-badge" title="Tap card for detailed controls">
           <span>🎛️</span>
@@ -1559,6 +1560,25 @@ if (btnRefresh) {
 }
 
 // Discovery & Key Management Modal Elements
+let presenceStatus = { enabled: false, quiet_enabled: true, quiet_start: "22:30", quiet_end: "08:00", rules: [] };
+const btnOpenPresence = document.getElementById("btn-open-presence");
+const presenceHeaderLabel = document.getElementById("presence-header-label");
+const modalPresence = document.getElementById("modal-presence");
+const btnClosePresenceModal = document.getElementById("btn-close-presence-modal");
+const btnCancelPresence = document.getElementById("btn-cancel-presence");
+const btnSavePresence = document.getElementById("btn-save-presence");
+const togglePresenceMaster = document.getElementById("toggle-presence-master");
+const toggleQuietHours = document.getElementById("toggle-quiet-hours");
+const inputQuietStart = document.getElementById("input-quiet-start");
+const inputQuietEnd = document.getElementById("input-quiet-end");
+const presenceClockStatus = document.getElementById("presence-clock-status");
+const btnPresenceWhoami = document.getElementById("btn-presence-whoami");
+const btnPresenceScan = document.getElementById("btn-presence-scan");
+const btnPresenceAdd = document.getElementById("btn-presence-add");
+const presenceStatusPill = document.getElementById("presence-status-pill");
+const presenceScanResults = document.getElementById("presence-scan-results");
+const presenceRulesContainer = document.getElementById("presence-rules-container");
+
 const modalDiscovery = document.getElementById("modal-discovery");
 const btnOpenDiscovery = document.getElementById("btn-open-discovery");
 const btnCloseModal = document.getElementById("btn-close-modal");
@@ -1785,3 +1805,368 @@ if (currentHash === "#dashboard") {
 // 4. Silent background fetch from server RAM cache to reconcile fresh state
 resetIdleTimer(false);
 fetchDevices(true);
+fetchPresence();
+
+function getPresenceChipInfo(unitId) {
+  if (!presenceStatus || !presenceStatus.enabled || !Array.isArray(presenceStatus.rules)) {
+    return null;
+  }
+  const activeRules = presenceStatus.rules.filter(r => r.enabled && r.unit_id === unitId);
+  if (activeRules.length === 0) return null;
+  const anyHome = activeRules.some(r => r.presence_state === "home");
+  const allAway = activeRules.every(r => r.presence_state === "away");
+  if (anyHome) return { cls: "is-home", text: "🏠 Home" };
+  if (allAway) return { cls: "is-away", text: "🚶 Away" };
+  return { cls: "", text: "👤 Auto" };
+}
+
+function renderTilePresenceChip(unitId) {
+  const info = getPresenceChipInfo(unitId);
+  if (!info) return "";
+  return `<span class="tile-presence-chip ${info.cls}">${info.text}</span>`;
+}
+
+function updatePresenceHeader() {
+  const isOn = !!(presenceStatus && presenceStatus.enabled);
+  if (presenceHeaderLabel) {
+    presenceHeaderLabel.textContent = isOn ? "Auto: ON" : "Auto: OFF";
+  }
+  if (btnOpenPresence) {
+    btnOpenPresence.classList.toggle("pill-btn-active", isOn);
+  }
+}
+
+async function fetchPresence() {
+  try {
+    const res = await fetch("/api/presence");
+    if (!res.ok) return;
+    presenceStatus = await res.json();
+    updatePresenceHeader();
+    if (currentView === "overview") {
+      renderOverview();
+    }
+  } catch (e) {}
+}
+
+function populatePresenceModal() {
+  if (togglePresenceMaster) togglePresenceMaster.checked = !!presenceStatus.enabled;
+  if (toggleQuietHours) toggleQuietHours.checked = presenceStatus.quiet_enabled !== false;
+  if (inputQuietStart) inputQuietStart.value = presenceStatus.quiet_start || "22:30";
+  if (inputQuietEnd) inputQuietEnd.value = presenceStatus.quiet_end || "08:00";
+  if (presenceClockStatus) {
+    const synced = presenceStatus.clock_synced;
+    const t = presenceStatus.local_time || "--:--";
+    presenceClockStatus.textContent = synced ? `Clock: ${t}` : "Clock: unsynced (Auto-OFF held)";
+  }
+  if (btnPresenceScan && presenceStatus.arp_supported === false) {
+    btnPresenceScan.title = "ARP scan only supported on Desktop server; use 'Use This Phone' on ESP32";
+  }
+  renderPresenceRules(presenceStatus.rules || []);
+}
+
+function renderPresenceRules(rules) {
+  if (!presenceRulesContainer) return;
+  presenceRulesContainer.innerHTML = "";
+  if (!rules || rules.length === 0) {
+    presenceRulesContainer.innerHTML = `
+      <div style="text-align:center; padding:28px 16px; color:var(--text-muted);">
+        <p>No presence rules yet.</p>
+        <p style="font-size:0.82rem; margin-top:6px;">Open this page on a family phone and tap <strong>📱 Use This Phone</strong>, or click <strong>+ Add Rule</strong>.</p>
+      </div>
+    `;
+    return;
+  }
+
+  const unitOptions = (devices || []).map(d => {
+    const label = d.name || d.id;
+    return `<option value="${d.id}">${label}</option>`;
+  }).join("");
+
+  rules.forEach((rule, idx) => {
+    const card = document.createElement("div");
+    const st = rule.presence_state || "unknown";
+    const badgeCls = st === "home" ? "badge-paired" : "badge-needs-key";
+    const agoTxt = rule.last_seen_ago_sec !== null && rule.last_seen_ago_sec !== undefined
+      ? ` • ${Math.floor(rule.last_seen_ago_sec / 60)}m ago`
+      : "";
+    const statusLabel = st === "home" ? `● Home${agoTxt}` : (st === "away" ? "○ Away" : "◌ Pending");
+
+    card.className = `unit-card ${st === "home" ? "is-paired" : "is-unpaired"}`;
+    card.dataset.ruleIdx = String(idx);
+    card.dataset.ruleId = rule.id || `rule_${idx + 1}`;
+    card.innerHTML = `
+      <div class="unit-card-header">
+        <div class="unit-title-row">
+          <input type="text" class="unit-name-input rule-name" value="${rule.name || `Phone ${idx + 1}`}" placeholder="Person / Phone Name" />
+          <span class="unit-badge ${badgeCls}">${statusLabel}</span>
+        </div>
+        <button type="button" class="icon-button rule-delete" title="Delete Rule">🗑️</button>
+      </div>
+      <div class="presence-fields-grid">
+        <div class="presence-field">
+          <label>Target Room AC</label>
+          <select class="presence-select rule-unit">${unitOptions}</select>
+        </div>
+        <div class="presence-field">
+          <label>Phone LAN IP</label>
+          <input type="text" class="presence-input font-mono rule-ip" value="${rule.ip || ""}" placeholder="192.168.1.55" />
+        </div>
+        <div class="presence-field">
+          <label>MAC Address (Desktop Auto)</label>
+          <input type="text" class="presence-input font-mono rule-mac" value="${rule.mac || ""}" placeholder="aa:bb:cc:dd:ee:ff" />
+        </div>
+        <div class="presence-field">
+          <label>Hostname (.local optional)</label>
+          <input type="text" class="presence-input font-mono rule-hostname" value="${rule.hostname || ""}" placeholder="Phone.local" />
+        </div>
+        <div class="presence-field">
+          <label>Away Timeout</label>
+          <select class="presence-select rule-timeout">
+            <option value="300">5 min</option>
+            <option value="600">10 min</option>
+            <option value="900">15 min</option>
+            <option value="1800">30 min</option>
+          </select>
+        </div>
+      </div>
+      <div class="presence-rule-flags">
+        <label><input type="checkbox" class="rule-enabled" ${rule.enabled !== false ? "checked" : ""} /> Enabled</label>
+        <label><input type="checkbox" class="rule-auto-on" ${rule.auto_on !== false ? "checked" : ""} /> Auto-ON on arrival</label>
+        <label><input type="checkbox" class="rule-auto-off" ${rule.auto_off !== false ? "checked" : ""} /> Auto-OFF when away</label>
+        <label><input type="checkbox" class="rule-owned" ${rule.only_if_auto_owned ? "checked" : ""} /> Only OFF if Auto-ON started it</label>
+      </div>
+      ${rule.last_action ? `<div class="key-feedback">${rule.last_action}</div>` : ""}
+    `;
+
+    const unitSel = card.querySelector(".rule-unit");
+    if (unitSel && rule.unit_id) unitSel.value = rule.unit_id;
+    const timeoutSel = card.querySelector(".rule-timeout");
+    if (timeoutSel) timeoutSel.value = String(rule.away_timeout_sec || 900);
+
+    const delBtn = card.querySelector(".rule-delete");
+    if (delBtn) {
+      delBtn.addEventListener("click", () => {
+        const current = collectPresenceRulesFromDOM();
+        current.splice(idx, 1);
+        presenceStatus.rules = current;
+        renderPresenceRules(current);
+      });
+    }
+
+    presenceRulesContainer.appendChild(card);
+  });
+}
+
+function collectPresenceRulesFromDOM() {
+  if (!presenceRulesContainer) return presenceStatus.rules || [];
+  const cards = presenceRulesContainer.querySelectorAll(".unit-card");
+  const out = [];
+  cards.forEach((card, i) => {
+    out.push({
+      id: card.dataset.ruleId || `rule_${i + 1}`,
+      name: card.querySelector(".rule-name")?.value.trim() || `Phone ${i + 1}`,
+      unit_id: card.querySelector(".rule-unit")?.value || (devices[0]?.id || ""),
+      ip: card.querySelector(".rule-ip")?.value.trim() || "",
+      mac: card.querySelector(".rule-mac")?.value.trim() || "",
+      hostname: card.querySelector(".rule-hostname")?.value.trim() || "",
+      away_timeout_sec: parseInt(card.querySelector(".rule-timeout")?.value || "900", 10),
+      enabled: !!card.querySelector(".rule-enabled")?.checked,
+      auto_on: !!card.querySelector(".rule-auto-on")?.checked,
+      auto_off: !!card.querySelector(".rule-auto-off")?.checked,
+      only_if_auto_owned: !!card.querySelector(".rule-owned")?.checked,
+    });
+  });
+  return out;
+}
+
+async function openPresenceModal() {
+  if (!modalPresence) return;
+  modalPresence.classList.remove("hidden");
+  if (presenceScanResults) presenceScanResults.classList.add("hidden");
+  if (presenceStatusPill) presenceStatusPill.textContent = "Loading...";
+  await fetchPresence();
+  populatePresenceModal();
+  if (presenceStatusPill) presenceStatusPill.textContent = "Ready";
+}
+
+function closePresenceModal() {
+  if (modalPresence) modalPresence.classList.add("hidden");
+}
+
+if (btnOpenPresence) attachTouchSafeClick(btnOpenPresence, openPresenceModal);
+if (btnClosePresenceModal) attachTouchSafeClick(btnClosePresenceModal, closePresenceModal);
+if (btnCancelPresence) attachTouchSafeClick(btnCancelPresence, closePresenceModal);
+if (modalPresence) {
+  modalPresence.addEventListener("click", (e) => {
+    if (e.target === modalPresence) closePresenceModal();
+  });
+}
+
+if (togglePresenceMaster) {
+  togglePresenceMaster.addEventListener("change", async () => {
+    try {
+      const res = await fetch("/api/presence/toggle", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled: togglePresenceMaster.checked })
+      });
+      if (!res.ok) throw new Error("Toggle failed");
+      presenceStatus = await res.json();
+      updatePresenceHeader();
+      if (currentView === "overview") renderOverview();
+      showToast(`Auto-Presence ${presenceStatus.enabled ? "ON" : "OFF"}`);
+    } catch (err) {
+      showToast(`Toggle error: ${err.message}`, true);
+    }
+  });
+}
+
+if (btnPresenceAdd) {
+  attachTouchSafeClick(btnPresenceAdd, () => {
+    const current = collectPresenceRulesFromDOM();
+    current.push({
+      id: `rule_${Date.now()}`,
+      name: `Phone ${current.length + 1}`,
+      unit_id: devices[0]?.id || "",
+      ip: "",
+      mac: "",
+      hostname: "",
+      enabled: true,
+      auto_on: true,
+      auto_off: true,
+      only_if_auto_owned: false,
+      away_timeout_sec: 900,
+    });
+    presenceStatus.rules = current;
+    renderPresenceRules(current);
+  });
+}
+
+if (btnPresenceWhoami) {
+  attachTouchSafeClick(btnPresenceWhoami, async () => {
+    if (presenceStatusPill) presenceStatusPill.textContent = "Detecting this device...";
+    try {
+      const res = await fetch("/api/presence/whoami");
+      if (!res.ok) throw new Error("Lookup failed");
+      const info = await res.json();
+      const current = collectPresenceRulesFromDOM();
+      const existing = current.find(r => (info.mac && r.mac === info.mac) || (info.ip && r.ip === info.ip));
+      if (existing) {
+        if (info.ip) existing.ip = info.ip;
+        if (info.mac) existing.mac = info.mac;
+        if (info.hostname && !existing.hostname) existing.hostname = info.hostname;
+        showToast(`Updated existing rule (${info.ip}${info.mac ? ` / ${info.mac}` : ""})`);
+      } else {
+        current.push({
+          id: `rule_${Date.now()}`,
+          name: info.hostname ? info.hostname.split(".")[0] : `Phone ${current.length + 1}`,
+          unit_id: devices[0]?.id || "",
+          ip: info.ip || "",
+          mac: info.mac || "",
+          hostname: info.hostname || "",
+          enabled: true,
+          auto_on: true,
+          auto_off: true,
+          only_if_auto_owned: false,
+          away_timeout_sec: 900,
+        });
+        showToast(`Added this device (${info.ip}${info.mac ? ` • ${info.mac}` : ""})`);
+      }
+      presenceStatus.rules = current;
+      renderPresenceRules(current);
+      if (presenceStatusPill) {
+        presenceStatusPill.textContent = info.mac
+          ? `Detected ${info.ip} (${info.mac})`
+          : `Detected IP ${info.ip}`;
+      }
+    } catch (err) {
+      if (presenceStatusPill) presenceStatusPill.textContent = "Error: " + err.message;
+      showToast("Could not detect device: " + err.message, true);
+    }
+  });
+}
+
+if (btnPresenceScan) {
+  attachTouchSafeClick(btnPresenceScan, async () => {
+    if (presenceStatusPill) presenceStatusPill.textContent = "Scanning LAN...";
+    try {
+      const res = await fetch("/api/presence/scan");
+      const data = await res.json();
+      if (!data.supported) {
+        if (presenceStatusPill) presenceStatusPill.textContent = data.hint || "Use 'Use This Phone' on ESP32";
+        showToast(data.hint || "ARP scan is Desktop-only; open on phone & tap Use This Phone");
+        return;
+      }
+      const list = data.devices || [];
+      if (presenceScanResults) {
+        presenceScanResults.innerHTML = "";
+        presenceScanResults.classList.remove("hidden");
+        if (list.length === 0) {
+          presenceScanResults.innerHTML = `<span class="scan-status-text">No ARP neighbors found.</span>`;
+        } else {
+          list.forEach(item => {
+            const chip = document.createElement("button");
+            chip.type = "button";
+            chip.className = "presence-scan-chip";
+            chip.textContent = `${item.hostname || item.ip} • ${item.ip} (${item.mac})`;
+            chip.addEventListener("click", () => {
+              const current = collectPresenceRulesFromDOM();
+              current.push({
+                id: `rule_${Date.now()}`,
+                name: item.hostname ? item.hostname.split(".")[0] : `Device ${item.ip}`,
+                unit_id: devices[0]?.id || "",
+                ip: item.ip,
+                mac: item.mac,
+                hostname: item.hostname || "",
+                enabled: true,
+                auto_on: true,
+                auto_off: true,
+                only_if_auto_owned: false,
+                away_timeout_sec: 900,
+              });
+              presenceStatus.rules = current;
+              renderPresenceRules(current);
+            });
+            presenceScanResults.appendChild(chip);
+          });
+        }
+      }
+      if (presenceStatusPill) presenceStatusPill.textContent = `Found ${list.length} LAN device(s)`;
+    } catch (err) {
+      if (presenceStatusPill) presenceStatusPill.textContent = "Scan failed";
+      showToast("Scan error: " + err.message, true);
+    }
+  });
+}
+
+if (btnSavePresence) {
+  attachTouchSafeClick(btnSavePresence, async () => {
+    btnSavePresence.disabled = true;
+    try {
+      const payload = {
+        enabled: !!togglePresenceMaster?.checked,
+        quiet_enabled: !!toggleQuietHours?.checked,
+        quiet_start: inputQuietStart?.value || "22:30",
+        quiet_end: inputQuietEnd?.value || "08:00",
+        tz_offset_hours: -(new Date().getTimezoneOffset() / 60),
+        rules: collectPresenceRulesFromDOM(),
+      };
+      const res = await fetch("/api/presence/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+      const updated = await res.json();
+      if (!res.ok || updated.error) throw new Error(updated.error || "Save failed");
+      presenceStatus = updated;
+      updatePresenceHeader();
+      populatePresenceModal();
+      if (currentView === "overview") renderOverview();
+      showToast("Presence settings saved");
+    } catch (err) {
+      showToast("Save failed: " + err.message, true);
+    } finally {
+      btnSavePresence.disabled = false;
+    }
+  });
+}

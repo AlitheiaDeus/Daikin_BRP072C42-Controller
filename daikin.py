@@ -519,18 +519,26 @@ class DaikinDeviceManager:
 
     def save_config(self, cfg_data: Optional[dict] = None):
         if cfg_data is None:
-            cfg_data = {
-                "devices": [
-                    {
-                        "id": ctrl.device_id,
-                        "name": ctrl.name,
-                        "ip": ctrl.ip,
-                        "key": ctrl.key,
-                        "uuid": ctrl.uuid
-                    }
-                    for ctrl in self.devices.values()
-                ]
-            }
+            existing = {}
+            if os.path.exists(self.config_path):
+                try:
+                    with open(self.config_path, "r", encoding="utf-8") as f:
+                        loaded = json.load(f)
+                        if isinstance(loaded, dict):
+                            existing = loaded
+                except Exception:
+                    pass
+            existing["devices"] = [
+                {
+                    "id": ctrl.device_id,
+                    "name": ctrl.name,
+                    "ip": ctrl.ip,
+                    "key": ctrl.key,
+                    "uuid": ctrl.uuid
+                }
+                for ctrl in self.devices.values()
+            ]
+            cfg_data = existing
         with open(self.config_path, "w", encoding="utf-8") as f:
             json.dump(cfg_data, f, indent=2)
 

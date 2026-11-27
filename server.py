@@ -8,11 +8,13 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 from daikin import DaikinDeviceManager
 from discover import discover_units
+from presence import PresenceManager
 
 PORT = 8080
 WEB_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
 
 manager = DaikinDeviceManager()
+presence_manager = PresenceManager(manager.config_path, manager)
 
 
 class DaikinWebHandler(BaseHTTPRequestHandler):
@@ -72,6 +74,22 @@ class DaikinWebHandler(BaseHTTPRequestHandler):
                     "has_key": bool(matched and matched.key),
                 })
             return self._send_json({"discovered": results})
+
+        # API: Presence automation status & rules
+        if path == "/api/presence":
+            return self._send_json(presence_manager.get_status())
+
+        # API: Identify requesting browser device (client IP + ARP MAC lookup)
+        if path == "/api/presence/whoami":
+            client_ip = self.client_address[0] if self.client_address else ""
+            return self._send_json(presence_manager.whoami(client_ip))
+
+        # API: Scan LAN ARP table for candidate devices
+        if path == "/api/presence/scan":
+            return self._send_json({
+                "supported": True,
+                "devices": presence_manager.scan_lan_devices(),
+            })
 
         # API: Get single device status
         if path.startswith("/api/devices/"):
@@ -149,6 +167,8 @@ class DaikinWebHandler(BaseHTTPRequestHandler):
                 
                 try:
                     payload = json.loads(post_body) if post_body else {}
+                    if "power" in payload:
+                        presence_manager.notify_manual_power(dev_id)
                     res = device.update_settings(**payload)
                     # Return synthetic updated state directly (0 extra HTTP roundtrips)
                     if isinstance(res, dict) and "id" in res and "power" in res:
@@ -230,6 +250,28 @@ class DaikinWebHandler(BaseHTTPRequestHandler):
             except Exception as e:
                 return self._send_json({"error": str(e)}, 500)
 
+        # API: Save presence settings & rules
+        if path == "/api/presence/save":
+            content_len = int(self.headers.get("Content-Length", 0))
+            post_body = self.rfile.read(content_len).decode("utf-8")
+            try:
+                payload = json.loads(post_body) if post_body else {}
+                return self._send_json(presence_manager.update_config(payload))
+            except Exception as e:
+                return self._send_json({"error": str(e)}, 500)
+
+        # API: 1-tap toggle for global presence or a single rule
+        if path == "/api/presence/toggle":
+            content_len = int(self.headers.get("Content-Length", 0))
+            post_body = self.rfile.read(content_len).decode("utf-8")
+            try:
+                payload = json.loads(post_body) if post_body else {}
+                enabled = payload.get("enabled") if "enabled" in payload else None
+                rule_id = payload.get("rule_id")
+                return self._send_json(presence_manager.toggle(enabled=enabled, rule_id=rule_id))
+            except Exception as e:
+                return self._send_json({"error": str(e)}, 500)
+
         self.send_error(404, "Endpoint not found")
 
     def log_message(self, format, *args):
@@ -262,9 +304,35 @@ class DaikinBackgroundPoller(threading.Thread):
         self.running = False
 
 
+class PresenceBackgroundPoller(threading.Thread):
+    """Background worker evaluating Wi-Fi presence rules on an interval."""
+    def __init__(self, p_manager: PresenceManager, interval: float = 20.0):
+        super().__init__(daemon=True, name="PresenceBackgroundPoller")
+        self.presence_manager = p_manager
+        self.interval = interval
+        self.running = True
+
+    def run(self):
+        time.sleep(2.0)
+        while self.running:
+            t0 = time.time()
+            try:
+                self.presence_manager.poll_once()
+            except Exception as exc:
+                print(f"[Presence] Background cycle error: {exc}")
+            elapsed = time.time() - t0
+            time.sleep(max(2.0, self.interval - elapsed))
+
+    def stop(self):
+        self.running = False
+
+
 def run():
     poller = DaikinBackgroundPoller(manager, interval=15.0)
+    poller = DaikinBackgroundPoller(manager, interval=15.0)
     poller.start()
+    presence_poller = PresenceBackgroundPoller(presence_manager, interval=20.0)
+    presence_poller.start()
     server = ThreadingHTTPServer(("0.0.0.0", PORT), DaikinWebHandler)
     print(f"\n=======================================================")
     print(f"[*] Daikin Multi-Unit Web Controller is LIVE!")
@@ -277,6 +345,8 @@ def run():
         server.serve_forever()
     except KeyboardInterrupt:
         print("\nStopping server.")
+        print("\nStopping server.")
+        presence_poller.stop()
         poller.stop()
         server.server_close()
 
